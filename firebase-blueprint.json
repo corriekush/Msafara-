@@ -1,0 +1,332 @@
+{
+  "entities": {
+    "Trip": {
+      "title": "Roadtrip Group",
+      "description": "A group roadtrip across Kenya or East Africa hosted by an identity-verified user. Contains no traveler PII or ID documents.",
+      "type": "object",
+      "properties": {
+        "hostId": { "type": "string", "description": "Firebase Auth UID of the trip host." },
+        "hostName": { "type": "string", "description": "Public display name of the trip host." },
+        "title": { "type": "string", "description": "Concise name of the roadtrip group." },
+        "region": {
+          "type": "string",
+          "enum": ["Kenya", "Tanzania", "Uganda", "Rwanda", "Cross-Border"],
+          "description": "East African region or country."
+        },
+        "style": {
+          "type": "string",
+          "enum": ["Weekend", "4x4 Overland", "Coastal", "Wildlife", "Cross-Border"],
+          "description": "Roadtrip travel style."
+        },
+        "origin": { "type": "string", "description": "Starting city or town." },
+        "destination": { "type": "string", "description": "Destination city, park, or coast." },
+        "pickupPoint": { "type": "string", "description": "Optional meeting/departure landmark." },
+        "departureDate": { "type": "string", "description": "ISO departure date YYYY-MM-DD." },
+        "durationDays": { "type": "integer", "description": "Trip duration in days (1 to 30)." },
+        "vehicleType": { "type": "string", "description": "Vehicle or convoy format." },
+        "totalSeats": { "type": "integer", "description": "Maximum seats in the group (2 to 50)." },
+        "seatsBooked": { "type": "integer", "description": "Currently reserved seats (0 to totalSeats)." },
+        "priceKes": { "type": "integer", "description": "Cost per seat in Kenyan Shillings (KES)." },
+        "coverKey": {
+          "type": "string",
+          "enum": ["rift_valley", "maasai_mara", "diani_coast", "kilimanjaro_amboseli"],
+          "description": "Bundled cover photography key."
+        },
+        "description": { "type": "string", "description": "Itinerary highlights, stops, and group notes." },
+        "included": { "type": "array", "description": "Bounded list (max 10) of what is included." },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "FULL", "POSTPONED", "COMPLETED", "CANCELLED"],
+          "description": "Current trip lifecycle and booking availability status."
+        },
+        "statusReason": {
+          "type": "string",
+          "description": "Optional note explaining why a trip was postponed or called off."
+        },
+        "originalDepartureDate": {
+          "type": "string",
+          "description": "Optional original departure date recorded when a trip is postponed."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["M-Pesa Send Money", "M-Pesa Till", "M-Pesa Paybill", "Airtel Money", "Cash on Meetup"],
+          "description": "Optional preferred payment method posted by the host."
+        },
+        "paymentNumber": {
+          "type": "string",
+          "description": "Optional phone, till, or paybill number posted by the host."
+        },
+        "paymentAccount": {
+          "type": "string",
+          "description": "Optional account reference or recipient name for payment."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "hostId",
+        "hostName",
+        "title",
+        "region",
+        "style",
+        "origin",
+        "destination",
+        "departureDate",
+        "durationDays",
+        "vehicleType",
+        "totalSeats",
+        "seatsBooked",
+        "priceKes",
+        "coverKey",
+        "description",
+        "included",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Seat Booking",
+      "description": "A traveler's seat reservation on a roadtrip group. Document ID is {tripId}_{travelerId}.",
+      "type": "object",
+      "properties": {
+        "tripId": { "type": "string", "description": "ID of the booked trip document." },
+        "tripTitle": { "type": "string", "description": "Denormalized trip title." },
+        "tripOrigin": { "type": "string", "description": "Denormalized trip origin." },
+        "tripDestination": { "type": "string", "description": "Denormalized trip destination." },
+        "tripDepartureDate": { "type": "string", "description": "Denormalized ISO departure date." },
+        "tripCoverKey": { "type": "string", "description": "Denormalized cover image key." },
+        "hostId": { "type": "string", "description": "UID of the trip host for manifest viewing." },
+        "travelerId": { "type": "string", "description": "UID of the traveler making the booking." },
+        "travelerName": { "type": "string", "description": "Public display name of the traveler." },
+        "seatsBooked": { "type": "integer", "description": "Number of reserved seats (1 to 12)." },
+        "totalPriceKes": { "type": "integer", "description": "Computed total price (trip.priceKes * seatsBooked)." },
+        "pickupNote": { "type": "string", "description": "Optional pickup or gear note." },
+        "paymentMethod": { "type": "string", "description": "Copied payment method from the trip." },
+        "hostPaymentNumber": { "type": "string", "description": "Copied host payment number." },
+        "hostPaymentAccount": { "type": "string", "description": "Copied host payment account/recipient label." },
+        "payerPhone": { "type": "string", "description": "Private traveler phone number used for payment (host + traveler only)." },
+        "paymentRef": { "type": "string", "description": "Optional M-Pesa/Airtel transaction reference code submitted by traveler." },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["PENDING", "REFERENCE_SUBMITTED", "PAID"],
+          "description": "Payment verification status updated by traveler (ref) and host (paid)."
+        },
+        "confirmationCode": { "type": "string", "description": "Human-readable booking code." },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Booking creation timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Booking update timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "tripId",
+        "tripTitle",
+        "tripOrigin",
+        "tripDestination",
+        "tripDepartureDate",
+        "tripCoverKey",
+        "hostId",
+        "travelerId",
+        "travelerName",
+        "seatsBooked",
+        "totalPriceKes",
+        "confirmationCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MemberProfile": {
+      "title": "Private Member Profile",
+      "description": "Owner-only traveler account profile including phone number and profile photo (passport/headshot or full body).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "fullName": { "type": "string" },
+        "phone": { "type": "string" },
+        "photoType": { "type": "string", "enum": ["Passport / Headshot", "Full Body"] },
+        "profilePhotoBase64": { "type": "string", "description": "Compressed JPEG Base64 string (<= 150KB)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "phone", "photoType", "profilePhotoBase64", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "Public Member Trust Card",
+      "description": "Publicly readable non-sensitive trust card showing member display name, avatar portrait, and host verification state (no phone, email, or ID documents).",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string" },
+        "photoType": { "type": "string", "enum": ["Passport / Headshot", "Full Body"] },
+        "avatarBase64": { "type": "string" },
+        "hostVerificationState": { "type": "string", "enum": ["NONE", "PENDING_REVIEW", "VERIFIED", "REJECTED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "photoType", "avatarBase64", "hostVerificationState", "updatedAt"]
+    },
+    "HostVerification": {
+      "title": "Private Host Identity Verification",
+      "description": "Strictly owner-only identity submission containing ID front/back and passport photo for community host review.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "legalName": { "type": "string" },
+        "idType": { "type": "string", "enum": ["National ID", "Passport", "Driver's License"] },
+        "idNumber": { "type": "string" },
+        "phone": { "type": "string" },
+        "emergencyContactName": { "type": "string" },
+        "emergencyContactPhone": { "type": "string" },
+        "vehiclePlate": { "type": "string" },
+        "idFrontBase64": { "type": "string" },
+        "idBackBase64": { "type": "string" },
+        "passportPhotoBase64": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING_REVIEW", "VERIFIED", "REJECTED"] },
+        "consentAccepted": { "type": "boolean" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "legalName",
+        "idType",
+        "idNumber",
+        "phone",
+        "emergencyContactName",
+        "emergencyContactPhone",
+        "idFrontBase64",
+        "idBackBase64",
+        "passportPhotoBase64",
+        "status",
+        "consentAccepted",
+        "submittedAt",
+        "updatedAt"
+      ]
+    },
+    "Story": {
+      "title": "Roadtrip Moment or Clip",
+      "description": "A member or host photo/clip post showcasing a roadtrip experience, linked optionally to a host and trip.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorAvatarBase64": { "type": "string" },
+        "authorRole": { "type": "string", "enum": ["MEMBER", "HOST"] },
+        "hostId": { "type": "string", "description": "Optional UID of the host featured in this clip so visitors can jump to the host's page." },
+        "hostName": { "type": "string" },
+        "linkedTripId": { "type": "string" },
+        "linkedTripTitle": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["PHOTO", "CLIP"] },
+        "mediaBase64": { "type": "string", "description": "Compressed JPEG photo or video poster frame (<= 240KB Base64)." },
+        "videoUrl": { "type": "string", "description": "Optional https:// shareable video link (YouTube, TikTok, Instagram, Vimeo, etc.)." },
+        "durationSec": { "type": "integer", "description": "Optional clip duration in seconds." },
+        "caption": { "type": "string" },
+        "location": { "type": "string" },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "authorRole",
+        "mediaType",
+        "mediaBase64",
+        "caption",
+        "likesCount",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoryLike": {
+      "title": "Moment Like",
+      "description": "One like per user per story, keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "StoryComment": {
+      "title": "Moment Comment",
+      "description": "A comment posted on a roadtrip moment or clip.",
+      "type": "object",
+      "properties": {
+        "storyId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storyId", "authorId", "authorName", "text", "createdAt"]
+    },
+    "TripReview": {
+      "title": "Trip Review",
+      "description": "Verified traveler rating and review after a roadtrip is completed, keyed by reviewer UID.",
+      "type": "object",
+      "properties": {
+        "tripId": { "type": "string" },
+        "reviewerId": { "type": "string" },
+        "reviewerName": { "type": "string" },
+        "rating": { "type": "integer", "description": "Star rating from 1 to 5." },
+        "comment": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tripId", "reviewerId", "reviewerName", "rating", "comment", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/Trip" },
+      "description": "Publicly browsable OPEN/FULL/POSTPONED/COMPLETED roadtrip group listings (no traveler PII or ID docs)."
+    },
+    "/trips/{tripId}/reviews/{reviewerUid}": {
+      "schema": { "$ref": "#/entities/TripReview" },
+      "description": "Publicly readable traveler reviews for completed trips, writable only by booked non-host travelers."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Per-user seat reservations keyed by {tripId}_{travelerId}, readable only by traveler or trip host."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/MemberProfile" },
+      "description": "Strictly owner-only member account profile with phone and profile photo."
+    },
+    "/publicProfiles/{uid}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Publicly readable non-sensitive avatar and host verification status for member trust."
+    },
+    "/hostVerifications/{uid}": {
+      "schema": { "$ref": "#/entities/HostVerification" },
+      "description": "Strictly owner-only host ID verification submission (front, back, passport photo). Never readable by other users."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/Story" },
+      "description": "Publicly readable roadtrip moments, photos, and video clips with host links and engagement counts."
+    },
+    "/stories/{storyId}/likes/{uid}": {
+      "schema": { "$ref": "#/entities/StoryLike" },
+      "description": "Per-user like marker keyed by auth UID for atomic like toggling."
+    },
+    "/stories/{storyId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/StoryComment" },
+      "description": "Publicly readable comments on roadtrip moments and clips."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Msafara",
+  "description": "Post, explore, and book group roadtrips across Kenya and East Africa.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

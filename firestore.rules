@@ -1,0 +1,571 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCoverKey(key) {
+      return key in ['rift_valley', 'maasai_mara', 'diani_coast', 'kilimanjaro_amboseli'];
+    }
+
+    function isValidPhotoType(photoType) {
+      return photoType in ['Passport / Headshot', 'Full Body'];
+    }
+
+    function isValidTrip(data) {
+      return data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 60 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 80 &&
+             data.region in ['Kenya', 'Tanzania', 'Uganda', 'Rwanda', 'Cross-Border'] &&
+             data.style in ['Weekend', '4x4 Overland', 'Coastal', 'Wildlife', 'Cross-Border'] &&
+             data.origin is string && data.origin.size() >= 2 && data.origin.size() <= 60 &&
+             data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 60 &&
+             (!('pickupPoint' in data) || (data.pickupPoint is string && data.pickupPoint.size() <= 100)) &&
+             data.departureDate is string && data.departureDate.size() == 10 && data.departureDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 30 &&
+             data.vehicleType is string && data.vehicleType.size() >= 2 && data.vehicleType.size() <= 50 &&
+             data.totalSeats is int && data.totalSeats >= 2 && data.totalSeats <= 50 &&
+             data.seatsBooked is int && data.seatsBooked >= 0 && data.seatsBooked <= data.totalSeats &&
+             data.priceKes is int && data.priceKes >= 0 && data.priceKes <= 1000000 &&
+             isValidCoverKey(data.coverKey) &&
+             data.description is string && data.description.size() >= 10 && data.description.size() <= 1500 &&
+             data.included is list && data.included.size() <= 10 &&
+               (data.included.size() == 0 || data.included[0] is string) &&
+             data.status in ['OPEN', 'FULL', 'POSTPONED', 'COMPLETED', 'CANCELLED'] &&
+             (!('statusReason' in data) || (data.statusReason is string && data.statusReason.size() <= 240)) &&
+             (!('originalDepartureDate' in data) || (data.originalDepartureDate is string && (data.originalDepartureDate.size() == 0 || data.originalDepartureDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))) &&
+             (!('paymentMethod' in data) || data.paymentMethod in ['M-Pesa Send Money', 'M-Pesa Till', 'M-Pesa Paybill', 'Airtel Money', 'Cash on Meetup']) &&
+             (!('paymentNumber' in data) || (data.paymentNumber is string && data.paymentNumber.size() <= 24)) &&
+             (!('paymentAccount' in data) || (data.paymentAccount is string && data.paymentAccount.size() <= 60)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBooking(data) {
+      return data.tripId is string && isValidId(data.tripId) &&
+             data.tripTitle is string && data.tripTitle.size() >= 3 && data.tripTitle.size() <= 80 &&
+             data.tripOrigin is string && data.tripOrigin.size() >= 2 && data.tripOrigin.size() <= 60 &&
+             data.tripDestination is string && data.tripDestination.size() >= 2 && data.tripDestination.size() <= 60 &&
+             data.tripDepartureDate is string && data.tripDepartureDate.size() == 10 && data.tripDepartureDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             isValidCoverKey(data.tripCoverKey) &&
+             data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128 &&
+             data.travelerId is string && data.travelerId.size() >= 1 && data.travelerId.size() <= 128 &&
+             data.travelerName is string && data.travelerName.size() >= 1 && data.travelerName.size() <= 60 &&
+             data.seatsBooked is int && data.seatsBooked >= 1 && data.seatsBooked <= 12 &&
+             data.totalPriceKes is int && data.totalPriceKes >= 0 && data.totalPriceKes <= 12000000 &&
+             (!('pickupNote' in data) || (data.pickupNote is string && data.pickupNote.size() <= 200)) &&
+             (!('paymentMethod' in data) || data.paymentMethod in ['M-Pesa Send Money', 'M-Pesa Till', 'M-Pesa Paybill', 'Airtel Money', 'Cash on Meetup']) &&
+             (!('hostPaymentNumber' in data) || (data.hostPaymentNumber is string && data.hostPaymentNumber.size() <= 24)) &&
+             (!('hostPaymentAccount' in data) || (data.hostPaymentAccount is string && data.hostPaymentAccount.size() <= 60)) &&
+             (!('payerPhone' in data) || (data.payerPhone is string && data.payerPhone.size() <= 24)) &&
+             (!('paymentRef' in data) || (data.paymentRef is string && data.paymentRef.size() <= 40)) &&
+             (!('paymentStatus' in data) || data.paymentStatus in ['PENDING', 'REFERENCE_SUBMITTED', 'PAID']) &&
+             data.confirmationCode is string && data.confirmationCode.size() >= 6 && data.confirmationCode.size() <= 16 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMemberProfile(data, uid) {
+      return data.uid is string && data.uid == uid &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 60 &&
+             data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24 &&
+             isValidPhotoType(data.photoType) &&
+             data.profilePhotoBase64 is string && data.profilePhotoBase64.size() >= 64 && data.profilePhotoBase64.size() <= 160000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPublicProfile(data) {
+      return data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
+             isValidPhotoType(data.photoType) &&
+             data.avatarBase64 is string && (data.avatarBase64.size() == 0 || (data.avatarBase64.size() >= 64 && data.avatarBase64.size() <= 160000)) &&
+             data.hostVerificationState in ['NONE', 'PENDING_REVIEW'] &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidHostVerification(data, uid) {
+      return data.uid is string && data.uid == uid &&
+             data.legalName is string && data.legalName.size() >= 3 && data.legalName.size() <= 80 &&
+             data.idType in ['National ID', 'Passport', "Driver's License"] &&
+             data.idNumber is string && data.idNumber.size() >= 4 && data.idNumber.size() <= 30 &&
+             data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 24 &&
+             data.emergencyContactName is string && data.emergencyContactName.size() >= 2 && data.emergencyContactName.size() <= 60 &&
+             data.emergencyContactPhone is string && data.emergencyContactPhone.size() >= 6 && data.emergencyContactPhone.size() <= 24 &&
+             (!('vehiclePlate' in data) || (data.vehiclePlate is string && data.vehiclePlate.size() <= 20)) &&
+             data.idFrontBase64 is string && data.idFrontBase64.size() >= 64 && data.idFrontBase64.size() <= 220000 &&
+             data.idBackBase64 is string && data.idBackBase64.size() >= 64 && data.idBackBase64.size() <= 220000 &&
+             data.passportPhotoBase64 is string && data.passportPhotoBase64.size() >= 64 && data.passportPhotoBase64.size() <= 180000 &&
+             data.status == 'PENDING_REVIEW' &&
+             data.consentAccepted == true &&
+             data.submittedAt is timestamp && data.submittedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function expectedTripStatus(booked, total) {
+      return booked >= total ? 'FULL' : 'OPEN';
+    }
+
+    function isOwnBookingIdSuffix(bookingId) {
+      return bookingId.size() > request.auth.uid.size() + 1 &&
+             bookingId[bookingId.size() - request.auth.uid.size() - 1 : bookingId.size()] == ('_' + request.auth.uid);
+    }
+
+    match /users/{uid} {
+      // Strictly owner-only: stores member phone number & uploaded profile photo
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow create: if isSignedIn() &&
+                       request.auth.uid == uid &&
+                       isValidMemberProfile(incoming(), uid) &&
+                       incoming().keys().hasOnly([
+                         'uid', 'fullName', 'phone', 'photoType',
+                         'profilePhotoBase64', 'createdAt', 'updatedAt'
+                       ]);
+      allow update: if isSignedIn() &&
+                       request.auth.uid == uid &&
+                       isValidMemberProfile(incoming(), uid) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'fullName', 'phone', 'photoType', 'profilePhotoBase64', 'updatedAt'
+                       ]);
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /publicProfiles/{uid} {
+      // Non-sensitive trust card readable by viewers and members so hosts build trust
+      allow get: if isValidId(uid);
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == uid &&
+                       isValidPublicProfile(incoming()) &&
+                       incoming().keys().hasOnly([
+                         'displayName', 'photoType', 'avatarBase64',
+                         'hostVerificationState', 'updatedAt'
+                       ]) &&
+                       (
+                         incoming().hostVerificationState == 'NONE' ||
+                         (
+                           incoming().hostVerificationState == 'PENDING_REVIEW' &&
+                           (
+                             exists(/databases/$(database)/documents/hostVerifications/$(uid)) ||
+                             existsAfter(/databases/$(database)/documents/hostVerifications/$(uid))
+                           )
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == uid &&
+                       isValidPublicProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'photoType', 'avatarBase64',
+                         'hostVerificationState', 'updatedAt'
+                       ]) &&
+                       (
+                         incoming().hostVerificationState == 'NONE' ||
+                         (
+                           incoming().hostVerificationState == 'PENDING_REVIEW' &&
+                           (
+                             exists(/databases/$(database)/documents/hostVerifications/$(uid)) ||
+                             existsAfter(/databases/$(database)/documents/hostVerifications/$(uid))
+                           )
+                         )
+                       );
+
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /hostVerifications/{uid} {
+      // Strictly owner-only: NEVER readable by other users or viewers; no list access.
+      // Clients can submit/update as PENDING_REVIEW only (cannot self-approve as VERIFIED).
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow create: if isSignedIn() &&
+                       request.auth.uid == uid &&
+                       isValidHostVerification(incoming(), uid) &&
+                       incoming().keys().hasOnly([
+                         'uid', 'legalName', 'idType', 'idNumber', 'phone',
+                         'emergencyContactName', 'emergencyContactPhone', 'vehiclePlate',
+                         'idFrontBase64', 'idBackBase64', 'passportPhotoBase64',
+                         'status', 'consentAccepted', 'submittedAt', 'updatedAt'
+                       ]);
+      allow update: if isSignedIn() &&
+                       request.auth.uid == uid &&
+                       isValidHostVerification(incoming(), uid) &&
+                       incoming().uid == existing().uid &&
+                       incoming().submittedAt == existing().submittedAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'legalName', 'idType', 'idNumber', 'phone',
+                         'emergencyContactName', 'emergencyContactPhone', 'vehiclePlate',
+                         'idFrontBase64', 'idBackBase64', 'passportPhotoBase64',
+                         'status', 'consentAccepted', 'updatedAt'
+                       ]);
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    match /trips/{tripId} {
+      // Viewers may browse OPEN/FULL/POSTPONED/COMPLETED roadtrip listings (no traveler PII or ID docs).
+      // Booked travelers may also read a CANCELLED trip to view the host's call-off reason.
+      allow get: if isValidId(tripId) && (
+        resource == null ||
+        resource.data.status in ['OPEN', 'FULL', 'POSTPONED', 'COMPLETED'] ||
+        (isSignedIn() && resource.data.hostId == request.auth.uid) ||
+        (isSignedIn() && exists(/databases/$(database)/documents/bookings/$(tripId + '_' + request.auth.uid)))
+      );
+
+      allow list: if resource.data.status in ['OPEN', 'FULL', 'POSTPONED', 'COMPLETED'] ||
+                     (isSignedIn() && resource.data.hostId == request.auth.uid);
+
+      // Only hosts who have submitted identity verification may publish new roadtrip groups
+      allow create: if isSignedIn() &&
+                       isValidId(tripId) &&
+                       exists(/databases/$(database)/documents/hostVerifications/$(request.auth.uid)) &&
+                       isValidTrip(incoming()) &&
+                       incoming().hostId == request.auth.uid &&
+                       incoming().seatsBooked == 0 &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll([
+                         'hostId', 'hostName', 'title', 'region', 'style',
+                         'origin', 'destination', 'departureDate', 'durationDays',
+                         'vehicleType', 'totalSeats', 'seatsBooked', 'priceKes',
+                         'coverKey', 'description', 'included', 'status',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'hostId', 'hostName', 'title', 'region', 'style',
+                         'origin', 'destination', 'pickupPoint', 'departureDate', 'durationDays',
+                         'vehicleType', 'totalSeats', 'seatsBooked', 'priceKes',
+                         'coverKey', 'description', 'included', 'status',
+                         'paymentMethod', 'paymentNumber', 'paymentAccount',
+                         'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidId(tripId) &&
+                       incoming().hostId == existing().hostId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           existing().hostId == request.auth.uid &&
+                           existing().status in ['OPEN', 'FULL', 'POSTPONED'] && (
+                             // Action 1: Host edits an active or postponed trip (also resumes a postponed trip)
+                             (
+                               incoming().seatsBooked == existing().seatsBooked &&
+                               incoming().totalSeats >= existing().seatsBooked &&
+                               incoming().status == expectedTripStatus(incoming().seatsBooked, incoming().totalSeats) &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'title', 'region', 'style', 'origin', 'destination',
+                                 'pickupPoint', 'departureDate', 'durationDays', 'vehicleType',
+                                 'totalSeats', 'priceKes', 'coverKey', 'description',
+                                 'included', 'status', 'statusReason', 'originalDepartureDate',
+                                 'paymentMethod', 'paymentNumber', 'paymentAccount', 'updatedAt'
+                               ]) &&
+                               isValidTrip(incoming())
+                             ) ||
+                             // Action 2: Host calls off (cancels) an active or postponed trip
+                             (
+                               incoming().status == 'CANCELLED' &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusReason', 'updatedAt']) &&
+                               (!('statusReason' in incoming()) || (incoming().statusReason is string && incoming().statusReason.size() <= 240)) &&
+                               incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+                             ) ||
+                             // Action 5: Host postpones a trip to a new date with an optional reason
+                             (
+                               incoming().status == 'POSTPONED' &&
+                               incoming().diff(existing()).affectedKeys().hasOnly([
+                                 'status', 'departureDate', 'originalDepartureDate', 'statusReason', 'updatedAt'
+                               ]) &&
+                               incoming().departureDate is string && incoming().departureDate.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+                               (!('statusReason' in incoming()) || (incoming().statusReason is string && incoming().statusReason.size() <= 240)) &&
+                               incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+                             ) ||
+                             // Action 6: Host marks a trip as completed (unlocking reviews)
+                             (
+                               incoming().status == 'COMPLETED' &&
+                               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                               incoming().updatedAt is timestamp && incoming().updatedAt <= request.time
+                             )
+                           )
+                         ) ||
+                         // Action 3: Atomic booking creation increases seatsBooked by exact new booking amount
+                         (
+                           existing().status == 'OPEN' &&
+                           incoming().seatsBooked > existing().seatsBooked &&
+                           incoming().seatsBooked <= existing().totalSeats &&
+                           incoming().status == expectedTripStatus(incoming().seatsBooked, existing().totalSeats) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['seatsBooked', 'status', 'updatedAt']) &&
+                           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                           !exists(/databases/$(database)/documents/bookings/$(tripId + '_' + request.auth.uid)) &&
+                           existsAfter(/databases/$(database)/documents/bookings/$(tripId + '_' + request.auth.uid)) &&
+                           getAfter(/databases/$(database)/documents/bookings/$(tripId + '_' + request.auth.uid)).data.tripId == tripId &&
+                           getAfter(/databases/$(database)/documents/bookings/$(tripId + '_' + request.auth.uid)).data.travelerId == request.auth.uid &&
+                           getAfter(/databases/$(database)/documents/bookings/$(tripId + '_' + request.auth.uid)).data.seatsBooked == (incoming().seatsBooked - existing().seatsBooked)
+                         ) ||
+                         // Action 4: Atomic booking cancellation frees seatsBooked by exact deleted booking amount
+                         (
+                           existing().status in ['OPEN', 'FULL', 'POSTPONED'] &&
+                           incoming().seatsBooked >= 0 &&
+                           incoming().seatsBooked < existing().seatsBooked &&
+                           incoming().status == (existing().status == 'POSTPONED' ? 'POSTPONED' : expectedTripStatus(incoming().seatsBooked, existing().totalSeats)) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['seatsBooked', 'status', 'updatedAt']) &&
+                           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                           exists(/databases/$(database)/documents/bookings/$(tripId + '_' + request.auth.uid)) &&
+                           !existsAfter(/databases/$(database)/documents/bookings/$(tripId + '_' + request.auth.uid)) &&
+                           get(/databases/$(database)/documents/bookings/$(tripId + '_' + request.auth.uid)).data.travelerId == request.auth.uid &&
+                           get(/databases/$(database)/documents/bookings/$(tripId + '_' + request.auth.uid)).data.seatsBooked == (existing().seatsBooked - incoming().seatsBooked)
+                         )
+                       );
+
+      // Only hosts may delete a trip, and only when no travelers have booked seats
+      allow delete: if isSignedIn() &&
+                       isValidId(tripId) &&
+                       existing().hostId == request.auth.uid &&
+                       existing().seatsBooked == 0;
+
+      match /reviews/{reviewerUid} {
+        allow get, list: if true;
+
+        allow create: if isSignedIn() &&
+                         reviewerUid == request.auth.uid &&
+                         isValidId(tripId) &&
+                         incoming().tripId == tripId &&
+                         incoming().reviewerId == request.auth.uid &&
+                         incoming().reviewerName is string && incoming().reviewerName.size() >= 1 && incoming().reviewerName.size() <= 60 &&
+                         incoming().rating is int && incoming().rating >= 1 && incoming().rating <= 5 &&
+                         incoming().comment is string && incoming().comment.size() >= 3 && incoming().comment.size() <= 600 &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().keys().hasOnly([
+                           'tripId', 'reviewerId', 'reviewerName', 'rating', 'comment', 'createdAt', 'updatedAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/trips/$(tripId)) &&
+                         get(/databases/$(database)/documents/trips/$(tripId)).data.hostId != request.auth.uid &&
+                         exists(/databases/$(database)/documents/bookings/$(tripId + '_' + request.auth.uid));
+
+        allow update: if isSignedIn() &&
+                         reviewerUid == request.auth.uid &&
+                         isValidId(tripId) &&
+                         incoming().tripId == existing().tripId &&
+                         incoming().reviewerId == existing().reviewerId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().reviewerName is string && incoming().reviewerName.size() >= 1 && incoming().reviewerName.size() <= 60 &&
+                         incoming().rating is int && incoming().rating >= 1 && incoming().rating <= 5 &&
+                         incoming().comment is string && incoming().comment.size() >= 3 && incoming().comment.size() <= 600 &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'reviewerName', 'rating', 'comment', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && reviewerUid == request.auth.uid;
+      }
+    }
+
+    match /bookings/{bookingId} {
+      // Strict privacy: only the booking traveler or the trip host may read a booking.
+      allow get: if isSignedIn() &&
+                    isValidId(bookingId) && (
+                      (resource == null && isOwnBookingIdSuffix(bookingId)) ||
+                      (resource != null && (resource.data.travelerId == request.auth.uid || resource.data.hostId == request.auth.uid))
+                    );
+
+      allow list: if isSignedIn() &&
+                     (resource.data.travelerId == request.auth.uid || resource.data.hostId == request.auth.uid);
+
+      // Only signed-in members who completed their MemberProfile (with photo) may book seats
+      allow create: if isSignedIn() &&
+                       isValidId(bookingId) &&
+                       exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       isValidBooking(incoming()) &&
+                       bookingId == (incoming().tripId + '_' + request.auth.uid) &&
+                       incoming().travelerId == request.auth.uid &&
+                       (!('paymentStatus' in incoming()) || incoming().paymentStatus == 'PENDING') &&
+                       incoming().keys().hasAll([
+                         'tripId', 'tripTitle', 'tripOrigin', 'tripDestination',
+                         'tripDepartureDate', 'tripCoverKey', 'hostId',
+                         'travelerId', 'travelerName', 'seatsBooked',
+                         'totalPriceKes', 'confirmationCode', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'tripId', 'tripTitle', 'tripOrigin', 'tripDestination',
+                         'tripDepartureDate', 'tripCoverKey', 'hostId',
+                         'travelerId', 'travelerName', 'seatsBooked',
+                         'totalPriceKes', 'pickupNote', 'paymentMethod',
+                         'hostPaymentNumber', 'hostPaymentAccount', 'payerPhone',
+                         'paymentRef', 'paymentStatus', 'confirmationCode',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       exists(/databases/$(database)/documents/trips/$(incoming().tripId)) &&
+                       get(/databases/$(database)/documents/trips/$(incoming().tripId)).data.status == 'OPEN' &&
+                       get(/databases/$(database)/documents/trips/$(incoming().tripId)).data.hostId == incoming().hostId &&
+                       get(/databases/$(database)/documents/trips/$(incoming().tripId)).data.priceKes * incoming().seatsBooked == incoming().totalPriceKes;
+
+      // Action-based update: traveler submits payment reference/phone; host marks payment verified/paid
+      allow update: if isSignedIn() &&
+                       isValidId(bookingId) &&
+                       isValidBooking(incoming()) &&
+                       incoming().tripId == existing().tripId &&
+                       incoming().hostId == existing().hostId &&
+                       incoming().travelerId == existing().travelerId &&
+                       incoming().seatsBooked == existing().seatsBooked &&
+                       incoming().totalPriceKes == existing().totalPriceKes &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           existing().travelerId == request.auth.uid &&
+                           incoming().paymentStatus in ['PENDING', 'REFERENCE_SUBMITTED'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'payerPhone', 'paymentRef', 'paymentStatus', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().travelerId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'travelerName', 'updatedAt'
+                           ])
+                         ) ||
+                         (
+                           existing().hostId == request.auth.uid &&
+                           incoming().paymentStatus in ['PENDING', 'REFERENCE_SUBMITTED', 'PAID'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'paymentStatus', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(bookingId) &&
+                       existing().travelerId == request.auth.uid;
+    }
+
+    function isValidHttpsUrl(url) {
+      return url is string &&
+             url.size() <= 300 &&
+             (url.size() == 0 || url.matches('^https://[^\\s]+$'));
+    }
+
+    function isValidStory(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             (!('authorAvatarBase64' in data) || (data.authorAvatarBase64 is string && data.authorAvatarBase64.size() <= 160000)) &&
+             data.authorRole in ['MEMBER', 'HOST'] &&
+             (!('hostId' in data) || (data.hostId is string && data.hostId.size() <= 128)) &&
+             (!('hostName' in data) || (data.hostName is string && data.hostName.size() <= 60)) &&
+             (!('linkedTripId' in data) || (data.linkedTripId is string && data.linkedTripId.size() <= 128)) &&
+             (!('linkedTripTitle' in data) || (data.linkedTripTitle is string && data.linkedTripTitle.size() <= 80)) &&
+             data.mediaType in ['PHOTO', 'CLIP'] &&
+             data.mediaBase64 is string && data.mediaBase64.size() >= 64 && data.mediaBase64.size() <= 240000 &&
+             (!('videoUrl' in data) || isValidHttpsUrl(data.videoUrl)) &&
+             (!('durationSec' in data) || (data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 3600)) &&
+             data.caption is string && data.caption.size() >= 1 && data.caption.size() <= 600 &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 80)) &&
+             data.likesCount is int && data.likesCount >= 0 &&
+             data.commentsCount is int && data.commentsCount >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStoryComment(data, storyId) {
+      return data.storyId is string && data.storyId == storyId &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 400 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /stories/{storyId} {
+      // Viewers and members can browse roadtrip moments and clips
+      allow get: if isValidId(storyId);
+      allow list: if true;
+
+      allow create: if isSignedIn() &&
+                       isValidId(storyId) &&
+                       isValidStory(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().likesCount == 0 &&
+                       incoming().commentsCount == 0 &&
+                       incoming().keys().hasAll([
+                         'authorId', 'authorName', 'authorRole', 'mediaType',
+                         'mediaBase64', 'caption', 'likesCount', 'commentsCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'authorId', 'authorName', 'authorAvatarBase64', 'authorRole',
+                         'hostId', 'hostName', 'linkedTripId', 'linkedTripTitle',
+                         'mediaType', 'mediaBase64', 'videoUrl', 'durationSec',
+                         'caption', 'location', 'likesCount', 'commentsCount',
+                         'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidId(storyId) &&
+                       isValidStory(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Atomic like (+1) verified by created like doc
+                         (
+                           incoming().likesCount == existing().likesCount + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+                           !exists(/databases/$(database)/documents/stories/$(storyId)/likes/$(request.auth.uid)) &&
+                           existsAfter(/databases/$(database)/documents/stories/$(storyId)/likes/$(request.auth.uid))
+                         ) ||
+                         // Atomic unlike (-1) verified by deleted like doc
+                         (
+                           incoming().likesCount == existing().likesCount - 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+                           exists(/databases/$(database)/documents/stories/$(storyId)/likes/$(request.auth.uid)) &&
+                           !existsAfter(/databases/$(database)/documents/stories/$(storyId)/likes/$(request.auth.uid))
+                         ) ||
+                         // Comment counter update (+1 or -1) when signed-in user adds or removes a comment
+                         (
+                           (incoming().commentsCount == existing().commentsCount + 1 ||
+                            (incoming().commentsCount == existing().commentsCount - 1 && incoming().commentsCount >= 0)) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(storyId) &&
+                       existing().authorId == request.auth.uid;
+
+      match /likes/{likeUid} {
+        allow get: if isValidId(likeUid);
+        allow create: if isSignedIn() &&
+                         likeUid == request.auth.uid &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().keys().hasOnly(['userId', 'createdAt']);
+        allow delete: if isSignedIn() && likeUid == request.auth.uid;
+      }
+
+      match /comments/{commentId} {
+        allow get, list: if true;
+        allow create: if isSignedIn() &&
+                         isValidId(commentId) &&
+                         isValidStoryComment(incoming(), storyId) &&
+                         incoming().authorId == request.auth.uid &&
+                         incoming().keys().hasOnly([
+                           'storyId', 'authorId', 'authorName', 'text', 'createdAt'
+                         ]);
+        allow delete: if isSignedIn() &&
+                         isValidId(commentId) && (
+                           existing().authorId == request.auth.uid ||
+                           get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid
+                         );
+      }
+    }
+  }
+}
