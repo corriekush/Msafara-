@@ -39,9 +39,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +56,8 @@ import com.example.ui.components.CommentsModalSheet
 import com.example.ui.components.CreateStoryModalSheet
 import com.example.ui.components.StoryCard
 import com.example.ui.viewmodel.MomentsViewModel
+import com.example.util.LocalClipStore
+import kotlinx.coroutines.launch
 
 private enum class MomentFilter(val label: String) {
     ALL("All"),
@@ -75,6 +79,8 @@ fun MomentsScreen(
     onRequireSignIn: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val storiesState by momentsViewModel.storiesState.collectAsStateWithLifecycle()
     val isSubmitting by momentsViewModel.isSubmitting.collectAsStateWithLifecycle()
 
@@ -320,7 +326,7 @@ fun MomentsScreen(
             isSubmitting = isSubmitting,
             onDismiss = { showCreateSheet = false },
             onPublish = { authorName, avatar, role, hostId, hostName, tripId, tripTitle,
-                          mediaType, mediaBase64, videoUrl, durationSec, caption, location ->
+                          mediaType, mediaBase64, videoUrl, durationSec, caption, location, localVideoUri ->
                 momentsViewModel.createStory(
                     authorName = authorName,
                     authorAvatarBase64 = avatar,
@@ -335,8 +341,18 @@ fun MomentsScreen(
                     durationSec = durationSec,
                     caption = caption,
                     location = location
-                ) {
+                ) { newStoryId ->
                     showCreateSheet = false
+                    if (localVideoUri != null) {
+                        scope.launch {
+                            val saveResult = LocalClipStore.saveClipForStory(context, newStoryId, localVideoUri)
+                            saveResult.onFailure { err ->
+                                momentsViewModel.showMessage(
+                                    err.message ?: "Clip preview posted, but the full video couldn't be saved on this device."
+                                )
+                            }
+                        }
+                    }
                 }
             }
         )
@@ -363,6 +379,7 @@ fun MomentsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        LocalClipStore.deleteLocalClip(context, story.id)
                         momentsViewModel.deleteStory(story.id)
                         storyPendingDelete = null
                     }

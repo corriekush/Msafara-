@@ -1,11 +1,13 @@
 package com.example.ui.components
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +39,6 @@ import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -115,15 +116,18 @@ fun CreateStoryModalSheet(
         videoUrl: String,
         durationSec: Int,
         caption: String,
-        location: String
+        location: String,
+        localVideoUri: Uri?
     ) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var mediaType by remember { mutableStateOf(StoryMediaType.CLIP) }
+    var mediaType by remember { mutableStateOf(StoryMediaType.PHOTO) }
     var mediaBase64 by remember { mutableStateOf("") }
+    var selectedVideoUri by remember { mutableStateOf<Uri?>(null) }
+    var showVideoPreview by remember { mutableStateOf(false) }
     var durationSec by remember { mutableIntStateOf(0) }
     var videoUrl by remember { mutableStateOf("") }
     var showOptionalLink by remember { mutableStateOf(false) }
@@ -154,7 +158,10 @@ fun CreateStoryModalSheet(
             result.onSuccess { encoded ->
                 mediaBase64 = encoded
                 pickedFromDevice = true
-                if (mediaType == StoryMediaType.PHOTO) durationSec = 0
+                if (mediaType == StoryMediaType.PHOTO) {
+                    durationSec = 0
+                    selectedVideoUri = null
+                }
             }.onFailure { err ->
                 formError = err.message ?: "Could not process selected photo."
             }
@@ -177,8 +184,10 @@ fun CreateStoryModalSheet(
             )
             isProcessingMedia = false
             result.onSuccess { preview ->
+                mediaType = StoryMediaType.CLIP
                 mediaBase64 = preview.thumbnailBase64
                 durationSec = preview.durationSec
+                selectedVideoUri = uri
                 pickedFromDevice = true
             }.onFailure { err ->
                 formError = err.message ?: "Could not read video preview. You can pick a cover photo from your device instead."
@@ -223,6 +232,26 @@ fun CreateStoryModalSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 FilterChip(
+                    selected = mediaType == StoryMediaType.PHOTO,
+                    onClick = {
+                        mediaType = StoryMediaType.PHOTO
+                        durationSec = 0
+                        selectedVideoUri = null
+                        formError = null
+                    },
+                    label = { Text("Photo") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.AddPhotoAlternate,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("story_type_photo_chip")
+                )
+                FilterChip(
                     selected = mediaType == StoryMediaType.CLIP,
                     onClick = {
                         mediaType = StoryMediaType.CLIP
@@ -240,25 +269,6 @@ fun CreateStoryModalSheet(
                         .heightIn(min = 48.dp)
                         .testTag("story_type_clip_chip")
                 )
-                FilterChip(
-                    selected = mediaType == StoryMediaType.PHOTO,
-                    onClick = {
-                        mediaType = StoryMediaType.PHOTO
-                        durationSec = 0
-                        formError = null
-                    },
-                    label = { Text("Photo from Device") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.AddPhotoAlternate,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("story_type_photo_chip")
-                )
             }
 
             if (pickedFromDevice && mediaBase64.isNotBlank()) {
@@ -273,13 +283,16 @@ fun CreateStoryModalSheet(
                 )
             }
 
-            // Preview box
+            // Preview box (tappable to play selected device video clip!)
+            val canPreviewVideo = mediaType == StoryMediaType.CLIP && selectedVideoUri != null
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable(enabled = canPreviewVideo) { showVideoPreview = true }
+                    .testTag("story_preview_box"),
                 contentAlignment = Alignment.Center
             ) {
                 if (isProcessingMedia) {
@@ -304,15 +317,15 @@ fun CreateStoryModalSheet(
                     if (mediaType == StoryMediaType.CLIP) {
                         Surface(
                             shape = CircleShape,
-                            color = Color.Black.copy(alpha = 0.6f),
-                            modifier = Modifier.size(52.dp)
+                            color = Color.Black.copy(alpha = 0.65f),
+                            modifier = Modifier.size(56.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
+                                    contentDescription = if (canPreviewVideo) "Play selected video preview" else "Clip preview",
                                     tint = Color.White,
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(32.dp)
                                 )
                             }
                         }
@@ -324,6 +337,16 @@ fun CreateStoryModalSheet(
                                 .align(Alignment.TopEnd)
                                 .padding(10.dp)
                         )
+                        if (canPreviewVideo) {
+                            PillBadge(
+                                text = "Tap to play preview",
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(10.dp)
+                            )
+                        }
                     }
                 } else {
                     Column(
@@ -416,7 +439,7 @@ fun CreateStoryModalSheet(
 
             if (mediaType == StoryMediaType.CLIP) {
                 Text(
-                    text = "Chosen directly from your device gallery. Without cloud video hosting, the preview frame and duration are shared to the feed.",
+                    text = "Picked clips play in-app on your device. Add an optional https:// link so other travelers can watch the full video too.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -458,7 +481,7 @@ fun CreateStoryModalSheet(
                     if (it.length <= 600) caption = it
                     formError = null
                 },
-                label = { Text("Caption / Story") },
+                label = { Text("Caption / Story (optional)") },
                 placeholder = { Text("Tell fellow travelers about the view, road, or vibe…") },
                 minLines = 2,
                 maxLines = 4,
@@ -546,6 +569,9 @@ fun CreateStoryModalSheet(
             Button(
                 onClick = {
                     val trimmedCaption = caption.trim()
+                    val finalCaption = trimmedCaption.ifBlank {
+                        if (mediaType == StoryMediaType.CLIP) "Roadtrip clip" else "Roadtrip photo"
+                    }
                     val trimmedUrl = videoUrl.trim()
                     when {
                         mediaBase64.isBlank() -> {
@@ -554,9 +580,6 @@ fun CreateStoryModalSheet(
                             } else {
                                 "Please choose a photo to post."
                             }
-                        }
-                        trimmedCaption.length < 3 -> {
-                            formError = "Please add a short caption about this moment."
                         }
                         mediaType == StoryMediaType.CLIP && trimmedUrl.isNotEmpty() && !trimmedUrl.startsWith("https://") -> {
                             formError = "Video link must start with https://"
@@ -585,8 +608,9 @@ fun CreateStoryModalSheet(
                                 mediaBase64,
                                 if (mediaType == StoryMediaType.CLIP) trimmedUrl else "",
                                 if (mediaType == StoryMediaType.CLIP) durationSec else 0,
-                                trimmedCaption,
-                                location.trim()
+                                finalCaption,
+                                location.trim(),
+                                if (mediaType == StoryMediaType.CLIP) selectedVideoUri else null
                             )
                         }
                     }
@@ -616,6 +640,16 @@ fun CreateStoryModalSheet(
                 )
             }
             Spacer(Modifier.height(8.dp))
+        }
+    }
+
+    if (showVideoPreview) {
+        selectedVideoUri?.let { uri ->
+            VideoPlayerDialog(
+                videoUri = uri,
+                title = caption.trim().ifBlank { "Clip Preview" },
+                onDismiss = { showVideoPreview = false }
+            )
         }
     }
 }

@@ -121,7 +121,7 @@ class MomentsViewModel(
         durationSec: Int,
         caption: String,
         location: String,
-        onSuccess: () -> Unit = {}
+        onSuccess: (String) -> Unit = {}
     ) {
         if (_isSubmitting.value) return
         viewModelScope.launch {
@@ -142,9 +142,9 @@ class MomentsViewModel(
                 location = location
             )
             _isSubmitting.value = false
-            result.onSuccess {
-                _message.value = if (mediaType == StoryMediaType.CLIP) "Clip shared!" else "Moment posted!"
-                onSuccess()
+            result.onSuccess { storyId ->
+                _message.value = if (mediaType == StoryMediaType.CLIP) "Clip shared!" else "Photo posted!"
+                onSuccess(storyId)
             }.onFailure { err ->
                 _message.value = err.message ?: "Could not publish post."
             }

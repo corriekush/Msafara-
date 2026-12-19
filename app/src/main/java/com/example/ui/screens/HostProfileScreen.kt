@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +62,7 @@ import com.example.ui.components.StoryCard
 import com.example.ui.components.TripCard
 import com.example.ui.viewmodel.MomentsViewModel
 import com.example.ui.viewmodel.MsafaraViewModel
+import com.example.util.LocalClipStore
 
 @Composable
 fun HostProfileScreen(
@@ -73,6 +75,7 @@ fun HostProfileScreen(
     onRequireSignIn: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val hostProfileState by remember(hostId) {
         msafaraViewModel.observePublicProfile(hostId)
     }.collectAsStateWithLifecycle()
@@ -356,6 +359,7 @@ fun HostProfileScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
+                        LocalClipStore.deleteLocalClip(context, story.id)
                         momentsViewModel.deleteStory(story.id)
                         storyPendingDelete = null
                     }

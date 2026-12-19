@@ -42,7 +42,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,11 +57,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.Story
 import com.example.data.StoryAuthorRole
 import com.example.data.StoryMediaType
 import com.example.data.formatClipDuration
 import com.example.data.formatRelativeTimestamp
+import com.example.util.LocalClipStore
 import com.example.util.decodeBase64ToImageBitmap
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -77,18 +82,40 @@ fun StoryCard(
 ) {
     val context = LocalContext.current
     val mediaBitmap = remember(story.mediaBase64) { decodeBase64ToImageBitmap(story.mediaBase64) }
+    val clipsVersion by LocalClipStore.clipsVersion.collectAsStateWithLifecycle()
+    val localClipFile = remember(story.id, clipsVersion) {
+        LocalClipStore.getLocalClipFile(context, story.id)
+    }
     val hasVideoLink = story.videoUrl.startsWith("https://")
+    val isDirectStreamUrl = remember(story.videoUrl) {
+        LocalClipStore.isDirectVideoUrl(story.videoUrl)
+    }
     val isClip = story.mediaTypeEnum == StoryMediaType.CLIP
+    val canPlayInApp = localClipFile != null || isDirectStreamUrl
     val hostTargetId = story.targetHostId
     val hostTargetName = story.targetHostName
 
-    fun openVideoLink() {
-        if (!hasVideoLink) return
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(story.videoUrl))
-        try {
-            context.startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            onMessage("No browser or video app available to open this clip link.")
+    var activePlayerUri by remember(story.id) { mutableStateOf<Uri?>(null) }
+
+    fun handleClipTap() {
+        when {
+            localClipFile != null -> {
+                activePlayerUri = Uri.fromFile(localClipFile)
+            }
+            isDirectStreamUrl -> {
+                activePlayerUri = Uri.parse(story.videoUrl)
+            }
+            hasVideoLink -> {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(story.videoUrl))
+                try {
+                    context.startActivity(intent)
+                } catch (_: ActivityNotFoundException) {
+                    onMessage("No browser or video app available to open this clip link.")
+                }
+            }
+            else -> {
+                onMessage("This clip was uploaded from another device without a shareable video link, so only its preview frame is available here.")
+            }
         }
     }
 
@@ -191,13 +218,14 @@ fun StoryCard(
                 }
             }
 
-            // Media Poster (photo or clip preview)
+            // Media Poster (photo or playable clip)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(4f / 3f)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(enabled = hasVideoLink) { openVideoLink() }
+                    .clickable(enabled = isClip) { handleClipTap() }
+                    .testTag(if (isClip) "story_play_${story.id}" else "story_photo_${story.id}")
             ) {
                 if (mediaBitmap != null) {
                     Image(
@@ -227,8 +255,12 @@ fun StoryCard(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = if (hasVideoLink) Icons.Rounded.PlayArrow else Icons.Rounded.PlayArrow,
-                                contentDescription = if (hasVideoLink) "Watch video clip" else "Clip preview",
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = when {
+                                    canPlayInApp -> "Play video clip"
+                                    hasVideoLink -> "Watch video link"
+                                    else -> "Clip preview"
+                                },
                                 tint = Color.White,
                                 modifier = Modifier.size(36.dp)
                             )
@@ -242,31 +274,43 @@ fun StoryCard(
                             .align(Alignment.TopEnd)
                             .padding(12.dp)
                     )
-                    if (hasVideoLink) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(12.dp)
+                    val badgeBg = when {
+                        canPlayInApp -> MaterialTheme.colorScheme.secondary
+                        hasVideoLink -> MaterialTheme.colorScheme.primary
+                        else -> Color.Black.copy(alpha = 0.68f)
+                    }
+                    val badgeFg = when {
+                        canPlayInApp -> MaterialTheme.colorScheme.onSecondary
+                        hasVideoLink -> MaterialTheme.colorScheme.onPrimary
+                        else -> Color.White
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = badgeBg,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.OpenInNew,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Watch Clip",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSecondary
-                                )
-                            }
+                            Icon(
+                                imageVector = if (hasVideoLink && !canPlayInApp) Icons.Rounded.OpenInNew else Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = badgeFg,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = when {
+                                    canPlayInApp -> "Play Clip"
+                                    hasVideoLink -> "Watch Link"
+                                    else -> "Preview Only"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = badgeFg
+                            )
                         }
                     }
                 }
@@ -399,5 +443,14 @@ fun StoryCard(
                 }
             }
         }
+    }
+
+    activePlayerUri?.let { uri ->
+        VideoPlayerDialog(
+            videoUri = uri,
+            title = story.caption.ifBlank { "${story.authorName}'s Clip" },
+            externalFallbackUrl = if (hasVideoLink) story.videoUrl else null,
+            onDismiss = { activePlayerUri = null }
+        )
     }
 }

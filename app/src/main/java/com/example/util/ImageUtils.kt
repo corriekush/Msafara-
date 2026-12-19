@@ -3,9 +3,12 @@ package com.example.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -26,60 +29,131 @@ suspend fun compressUriToBase64(
     initialQuality: Int = 70,
     maxBase64Chars: Int = 140_000
 ): Result<String> = withContext(Dispatchers.IO) {
+    var decoded: Bitmap? = null
+    var rotated: Bitmap? = null
     try {
-        val resolver = context.contentResolver
+        decoded = decodeBitmapWithFallback(context, uri, maxDimension)
+            ?: return@withContext Result.failure(IllegalStateException("Could not decode the selected image."))
 
-        val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, boundsOptions)
-        } ?: return@withContext Result.failure(IllegalStateException("Unable to read selected image."))
-
-        val rawW = boundsOptions.outWidth
-        val rawH = boundsOptions.outHeight
-        if (rawW <= 0 || rawH <= 0) {
-            return@withContext Result.failure(IllegalStateException("Selected file is not a valid image."))
+        val working = if (decoded.config == Bitmap.Config.HARDWARE) {
+            decoded.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            decoded
         }
+        rotated = rotateByExifIfNeeded(context, uri, working)
 
-        var sampleSize = 1
-        while (max(rawW / sampleSize, rawH / sampleSize) > maxDimension * 2) {
-            sampleSize *= 2
-        }
+        val encoded = compressBitmapToFit(
+            source = rotated,
+            startMaxDimension = maxDimension,
+            initialQuality = initialQuality,
+            maxBase64Chars = maxBase64Chars
+        )
 
-        val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val decoded = resolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOptions)
-        } ?: return@withContext Result.failure(IllegalStateException("Could not decode image."))
-
-        val rotated = rotateByExifIfNeeded(context, uri, decoded)
-        val scaled = scaleDownIfNeeded(rotated, maxDimension)
-
-        var quality = initialQuality
-        var encoded = ""
-        val baos = ByteArrayOutputStream()
-        while (quality >= 25) {
-            baos.reset()
-            scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-            encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-            if (encoded.length <= maxBase64Chars) {
-                break
-            }
-            quality -= 10
-        }
-
-        if (scaled !== rotated) scaled.recycle()
-        if (rotated !== decoded) rotated.recycle()
+        if (working !== decoded) working.recycle()
+        if (rotated !== working && rotated !== decoded) rotated.recycle()
         decoded.recycle()
 
         if (encoded.length > maxBase64Chars || encoded.length < 64) {
             return@withContext Result.failure(
-                IllegalStateException("Image is still too large after compression. Choose a clearer, smaller photo.")
+                IllegalStateException("Image is still too large after compression. Choose a different photo.")
             )
         }
 
         Result.success(encoded)
     } catch (e: Exception) {
+        try {
+            if (rotated != null && rotated !== decoded) rotated.recycle()
+            decoded?.recycle()
+        } catch (_: Exception) {
+        }
         Result.failure(IllegalStateException(e.message ?: "Failed to process selected photo."))
     }
+}
+
+private fun decodeBitmapWithFallback(context: Context, uri: Uri, maxDimension: Int): Bitmap? {
+    val resolver = context.contentResolver
+    val streamBitmap = try {
+        val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOptions)
+        }
+        val rawW = boundsOptions.outWidth
+        val rawH = boundsOptions.outHeight
+        if (rawW > 0 && rawH > 0) {
+            var sampleSize = 1
+            while (max(rawW / sampleSize, rawH / sampleSize) > maxDimension * 2) {
+                sampleSize *= 2
+            }
+            val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            resolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOptions)
+            }
+        } else {
+            null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    if (streamBitmap != null) return streamBitmap
+
+    // Fallback to ImageDecoder on API 28+ (supports HEIC/HEIF and animated WebP cleanly)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        return try {
+            val source = ImageDecoder.createSource(resolver, uri)
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = false
+                val maxSide = max(info.size.width, info.size.height)
+                if (maxSide > maxDimension * 2) {
+                    val scale = (maxDimension * 2f) / maxSide.toFloat()
+                    decoder.setTargetSize(
+                        (info.size.width * scale).roundToInt().coerceAtLeast(1),
+                        (info.size.height * scale).roundToInt().coerceAtLeast(1)
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+    return null
+}
+
+private fun compressBitmapToFit(
+    source: Bitmap,
+    startMaxDimension: Int,
+    initialQuality: Int,
+    maxBase64Chars: Int
+): String {
+    val targetDimensions = listOf(
+        startMaxDimension,
+        (startMaxDimension * 0.75f).roundToInt(),
+        (startMaxDimension * 0.55f).roundToInt(),
+        320
+    ).distinct().filter { it >= 200 }
+
+    val baos = ByteArrayOutputStream()
+    var lastEncoded = ""
+
+    for (dim in targetDimensions) {
+        val candidate = scaleDownIfNeeded(source, dim)
+        var quality = initialQuality
+        while (quality >= 25) {
+            baos.reset()
+            candidate.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+            val encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            lastEncoded = encoded
+            if (encoded.length <= maxBase64Chars) {
+                if (candidate !== source) candidate.recycle()
+                return encoded
+            }
+            quality -= 12
+        }
+        if (candidate !== source) candidate.recycle()
+    }
+
+    return lastEncoded
 }
 
 fun decodeBase64ToImageBitmap(base64: String): ImageBitmap? {
@@ -141,34 +215,29 @@ suspend fun extractVideoThumbnailAndDuration(
     initialQuality: Int = 70,
     maxBase64Chars: Int = 220_000
 ): Result<VideoClipPreview> = withContext(Dispatchers.IO) {
-    val retriever = android.media.MediaMetadataRetriever()
+    val retriever = MediaMetadataRetriever()
     try {
         retriever.setDataSource(context, uri)
         val durationMs = retriever
-            .extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+            .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
             ?.toLongOrNull() ?: 0L
         val durationSec = (durationMs / 1000L).toInt().coerceIn(0, 3600)
 
         val frameTimeUs = if (durationMs > 1000L) 500_000L else 0L
-        val rawFrame = retriever.getFrameAtTime(
-            frameTimeUs,
-            android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-        ) ?: return@withContext Result.failure(
-            IllegalStateException("Could not extract a preview frame from that video.")
-        )
+        val rawFrame = retriever.getFrameAtTime(frameTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST)
+            ?: retriever.frameAtTime
+            ?: return@withContext Result.failure(
+                IllegalStateException("Could not extract a preview frame from that video.")
+            )
 
-        val scaled = scaleDownIfNeeded(rawFrame, maxDimension)
-        var quality = initialQuality
-        var encoded = ""
-        val baos = ByteArrayOutputStream()
-        while (quality >= 25) {
-            baos.reset()
-            scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-            encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-            if (encoded.length <= maxBase64Chars) break
-            quality -= 10
-        }
-        if (scaled !== rawFrame) scaled.recycle()
+        val encoded = compressBitmapToFit(
+            source = rawFrame,
+            startMaxDimension = maxDimension,
+            initialQuality = initialQuality,
+            maxBase64Chars = maxBase64Chars
+        )
         rawFrame.recycle()
 
         if (encoded.length < 64 || encoded.length > maxBase64Chars) {
